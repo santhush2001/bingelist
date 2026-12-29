@@ -1,122 +1,88 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/tmdb_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../series_details/presentation/screens/series_details_screen.dart';
 
 class DiscoverScreen extends StatefulWidget {
-  const DiscoverScreen({super.key});
+  const DiscoverScreen({super.key, this.tmdbServiceFactory});
+
+  final TMDBService Function()? tmdbServiceFactory;
 
   @override
   State<DiscoverScreen> createState() => _DiscoverScreenState();
 }
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
+  late final TMDBService _tmdbService;
   final TextEditingController _searchController = TextEditingController();
 
-  String selectedCategory = 'All';
+  late Future<List<dynamic>> _seriesFuture;
 
-  final List<String> categories = [
-    'All',
-    'Action',
-    'Drama',
-    'Comedy',
-    'Sci-Fi',
-    'Thriller',
-  ];
+  bool isSearching = false;
 
-  final List<Map<String, dynamic>> series = [
-    {
-      'title': 'Wednesday',
-      'genre': 'Comedy',
-      'rating': '8.0',
-      'year': '2022',
-      'color': const Color(0xFF453A55),
-      'icon': Icons.nights_stay,
-    },
-    {
-      'title': 'The Last of Us',
-      'genre': 'Drama',
-      'rating': '8.7',
-      'year': '2023',
-      'color': const Color(0xFF526B49),
-      'icon': Icons.eco,
-    },
-    {
-      'title': 'The Boys',
-      'genre': 'Action',
-      'rating': '8.6',
-      'year': '2019',
-      'color': const Color(0xFF713B35),
-      'icon': Icons.flash_on,
-    },
-    {
-      'title': 'Dark',
-      'genre': 'Sci-Fi',
-      'rating': '8.7',
-      'year': '2017',
-      'color': const Color(0xFF35465A),
-      'icon': Icons.blur_on,
-    },
-    {
-      'title': 'Breaking Bad',
-      'genre': 'Drama',
-      'rating': '9.5',
-      'year': '2008',
-      'color': const Color(0xFF8A7842),
-      'icon': Icons.science,
-    },
-    {
-      'title': 'Stranger Things',
-      'genre': 'Sci-Fi',
-      'rating': '8.7',
-      'year': '2016',
-      'color': const Color(0xFF793B43),
-      'icon': Icons.electric_bolt,
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _tmdbService = widget.tmdbServiceFactory?.call() ?? TMDBService();
+    _seriesFuture = _tmdbService.getTrendingSeries();
+  }
+
+  void _searchSeries(String query) {
+    if (query.trim().isEmpty) {
+      setState(() {
+        isSearching = false;
+        _seriesFuture = _tmdbService.getTrendingSeries();
+      });
+      return;
+    }
+
+    setState(() {
+      isSearching = true;
+      _seriesFuture = _tmdbService.searchSeries(query.trim());
+    });
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+
+    setState(() {
+      isSearching = false;
+      _seriesFuture = _tmdbService.getTrendingSeries();
+    });
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _tmdbService.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final filteredSeries = series.where((show) {
-      final matchesCategory =
-          selectedCategory == 'All' || show['genre'] == selectedCategory;
-
-      final matchesSearch = show['title'].toString().toLowerCase().contains(
-        _searchController.text.toLowerCase(),
-      );
-
-      return matchesCategory && matchesSearch;
-    }).toList();
-
     return Scaffold(
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header
-              const Text('Discover', style: AppTextStyles.headlineLarge),
+              const Text('Discover', style: AppTextStyles.displayLarge),
               const SizedBox(height: 6),
               const Text(
                 'Find your next favourite series.',
                 style: AppTextStyles.bodyMedium,
               ),
-
               const SizedBox(height: 24),
 
               // Search bar
               TextField(
                 controller: _searchController,
-                onChanged: (_) => setState(() {}),
                 style: AppTextStyles.bodyLarge,
+                textInputAction: TextInputAction.search,
+                onSubmitted: _searchSeries,
                 decoration: InputDecoration(
                   hintText: 'Search TV series...',
                   hintStyle: const TextStyle(
@@ -127,15 +93,20 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     Icons.search,
                     color: AppColors.secondaryText,
                   ),
-                  suffixIcon: _searchController.text.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() {});
-                          },
-                        )
-                      : null,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _searchController.text.isEmpty
+                          ? Icons.search
+                          : Icons.close,
+                    ),
+                    onPressed: () {
+                      if (_searchController.text.isEmpty) {
+                        _searchSeries('');
+                      } else {
+                        _clearSearch();
+                      }
+                    },
+                  ),
                   filled: true,
                   fillColor: AppColors.surface,
                   border: OutlineInputBorder(
@@ -145,110 +116,109 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 25),
 
-              // Categories
-              const Text('Genres', style: AppTextStyles.titleLarge),
-              const SizedBox(height: 14),
-
-              SizedBox(
-                height: 42,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: categories.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (context, index) {
-                    final category = categories[index];
-                    final isSelected = selectedCategory == category;
-
-                    return GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          selectedCategory = category;
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? AppColors.primary
-                              : AppColors.surface,
-                          borderRadius: BorderRadius.circular(22),
-                        ),
-                        child: Text(
-                          category,
-                          style: TextStyle(
-                            color: AppColors.primaryText,
-                            fontSize: 13,
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-
-              const SizedBox(height: 28),
-
-              // Series section
+              // Section heading
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Explore Series', style: AppTextStyles.titleLarge),
                   Text(
-                    '${filteredSeries.length} results',
-                    style: AppTextStyles.bodyMedium,
+                    isSearching ? 'Search Results' : 'Trending This Week',
+                    style: AppTextStyles.titleLarge,
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: () {
+                      _searchSeries(_searchController.text);
+                    },
+                    icon: const Icon(
+                      Icons.refresh,
+                      color: AppColors.secondaryText,
+                    ),
                   ),
                 ],
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
 
-              // Series grid
-              if (filteredSeries.isEmpty)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(30),
-                    child: Text(
-                      'No series found.',
-                      style: AppTextStyles.bodyMedium,
-                    ),
-                  ),
-                )
-              else
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: filteredSeries.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 14,
-                    mainAxisSpacing: 20,
-                    childAspectRatio: 0.65,
-                  ),
-                  itemBuilder: (context, index) {
-                    final show = filteredSeries[index];
+              // Series list
+              Expanded(
+                child: FutureBuilder<List<dynamic>>(
+                  future: _seriesFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: AppColors.primary,
+                        ),
+                      );
+                    }
 
-                    return _DiscoverSeriesCard(
-                      show: show,
-                      onTap: show['title'] == 'Wednesday'
-                          ? () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const SeriesDetailsScreen(),
-                                ),
-                              );
-                            }
-                          : null,
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.error_outline,
+                              size: 45,
+                              color: AppColors.secondaryText,
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Unable to load series.',
+                              style: AppTextStyles.titleLarge,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '${snapshot.error}',
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.bodyMedium,
+                            ),
+                            const SizedBox(height: 16),
+                            ElevatedButton(
+                              onPressed: () {
+                                _searchSeries(_searchController.text);
+                              },
+                              child: const Text('Try Again'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
+                    final series = snapshot.data ?? [];
+
+                    if (series.isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'No series found.',
+                          style: AppTextStyles.bodyMedium,
+                        ),
+                      );
+                    }
+
+                    return GridView.builder(
+                      itemCount: series.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 14,
+                            mainAxisSpacing: 20,
+                            childAspectRatio: 0.62,
+                          ),
+                      itemBuilder: (context, index) {
+                        final show = series[index];
+
+                        return _DiscoverSeriesCard(
+                          show: show,
+                          tmdbServiceFactory: widget.tmdbServiceFactory,
+                        );
+                      },
                     );
                   },
                 ),
+              ),
             ],
           ),
         ),
@@ -259,85 +229,105 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
 
 class _DiscoverSeriesCard extends StatelessWidget {
   final Map<String, dynamic> show;
-  final VoidCallback? onTap;
+  final TMDBService Function()? tmdbServiceFactory;
 
-  const _DiscoverSeriesCard({required this.show, required this.onTap});
+  const _DiscoverSeriesCard({
+    required this.show,
+    required this.tmdbServiceFactory,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+    final posterPath = show['poster_path'];
+    final posterUrl = posterPath != null
+        ? 'https://image.tmdb.org/t/p/w500$posterPath'
+        : null;
+
+    final title = show['name'] ?? 'Unknown Series';
+    final rating = show['vote_average'];
+    final firstAirDate = show['first_air_date'] ?? '';
+
+    final year = firstAirDate.toString().isNotEmpty
+        ? firstAirDate.toString().substring(0, 4)
+        : 'Unknown year';
+
+    return GestureDetector(
+      onTap: () {
+        final seriesId = show['id'];
+        if (seriesId is! int) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Series ID is unavailable.')),
+          );
+          return;
+        }
+
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => SeriesDetailsScreen(
+              seriesId: seriesId,
+              tmdbServiceFactory: tmdbServiceFactory,
+            ),
+          ),
+        );
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: show['color'],
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Stack(
-                children: [
-                  Center(
-                    child: Icon(
-                      show['icon'],
-                      size: 65,
-                      color: Colors.white.withValues(alpha: 0.75),
-                    ),
-                  ),
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.star,
-                            color: AppColors.ratingGold,
-                            size: 13,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            show['rating'],
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                width: double.infinity,
+                color: AppColors.surface,
+                child: posterUrl != null
+                    ? Image.network(
+                        posterUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return const Center(
+                            child: Icon(
+                              Icons.tv,
+                              size: 50,
+                              color: AppColors.secondaryText,
                             ),
-                          ),
-                        ],
+                          );
+                        },
+                      )
+                    : const Center(
+                        child: Icon(
+                          Icons.tv,
+                          size: 50,
+                          color: AppColors.secondaryText,
+                        ),
                       ),
-                    ),
-                  ),
-                ],
               ),
             ),
           ),
-
           const SizedBox(height: 10),
-
           Text(
-            show['title'],
+            title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTextStyles.titleLarge.copyWith(fontSize: 15),
           ),
-
           const SizedBox(height: 5),
-
-          Text(
-            '${show['year']} • ${show['genre']}',
-            style: AppTextStyles.bodyMedium,
+          Row(
+            children: [
+              const Icon(Icons.star, size: 14, color: AppColors.ratingGold),
+              const SizedBox(width: 4),
+              Text(
+                rating != null ? (rating as num).toStringAsFixed(1) : 'N/A',
+                style: AppTextStyles.bodyMedium,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  year,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.bodyMedium,
+                ),
+              ),
+            ],
           ),
         ],
       ),

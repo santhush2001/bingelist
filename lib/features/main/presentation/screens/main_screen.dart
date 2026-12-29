@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../discover/presentation/screens/discover_screen.dart';
 import '../../../home/presentation/screens/home_screen.dart';
+import '../../../watchlist/presentation/screens/watchlist_screen.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -16,7 +17,7 @@ class _MainScreenState extends State<MainScreen> {
   final List<Widget> _screens = const [
     HomeScreen(),
     DiscoverScreen(),
-    _PlaceholderScreen(title: 'Watchlist', icon: Icons.bookmark_outline),
+    WatchlistScreen(),
     _PlaceholderScreen(title: 'Favourites', icon: Icons.favorite_outline),
     _PlaceholderScreen(title: 'Profile', icon: Icons.person_outline),
   ];
