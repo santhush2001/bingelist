@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "242227696553",
+    "project_id": "bingelist-6f67c",
+    "storage_bucket": "bingelist-6f67c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:242227696553:android:84b450561a228f16a26ab8",
+        "android_client_info": {
+          "package_name": "com.example.bingelist"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBpZ_XNDGiD122ZBG0NjIBqND1SUwfu1ds"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

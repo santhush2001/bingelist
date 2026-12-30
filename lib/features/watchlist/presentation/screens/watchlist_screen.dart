@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../main/presentation/screens/providers/watchlist_provider.dart';
+import '../../../series_details/presentation/screens/series_details_screen.dart';
 import 'data/models/watchlist_item.dart';
 
 class WatchlistScreen extends StatefulWidget {
@@ -17,6 +18,29 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
   static const List<WatchStatus> _statuses = WatchStatus.values;
 
   WatchStatus? _selectedStatus;
+
+  Future<void> _refreshWatchlist() async {
+    try {
+      final failedCount = await context
+          .read<WatchlistProvider>()
+          .syncSeriesReleases(force: true);
+      if (failedCount > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not check updates for $failedCount series. Try again.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      debugPrint('Watchlist refresh failed: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not refresh your Watchlist.')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +117,9 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                         key: ValueKey(
                           'filter-${status == null ? 'All' : _statusLabel(status)}',
                         ),
-                        label: Text(status == null ? 'All' : _statusLabel(status)),
+                        label: Text(
+                          status == null ? 'All' : _statusLabel(status),
+                        ),
                         selected: _selectedStatus == status,
                         onSelected: (_) {
                           setState(() {
@@ -118,42 +144,55 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: filteredItems.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
+              child: RefreshIndicator(
+                onRefresh: _refreshWatchlist,
+                child: filteredItems.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
                         children: [
-                          const Icon(
-                            Icons.movie_filter_outlined,
-                            size: 44,
-                            color: AppColors.secondaryText,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            items.isEmpty
-                                ? 'Your watchlist is empty. Add a series from its details.'
-                                : 'No series in ${_statusLabel(_selectedStatus!)} yet.',
-                            textAlign: TextAlign.center,
-                            style: AppTextStyles.bodyMedium,
+                          SizedBox(
+                            height: MediaQuery.sizeOf(context).height * 0.45,
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.movie_filter_outlined,
+                                    size: 44,
+                                    color: AppColors.secondaryText,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    items.isEmpty
+                                        ? 'Your watchlist is empty. Add a series from its details.'
+                                        : 'No series in ${_statusLabel(_selectedStatus!)} yet.',
+                                    textAlign: TextAlign.center,
+                                    style: AppTextStyles.bodyMedium,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ],
+                      )
+                    : ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                        itemCount: filteredItems.length,
+                        itemBuilder: (context, index) {
+                          final item = filteredItems[index];
+                          return _WatchlistCard(
+                            item: item,
+                            onStatusChanged: (status) {
+                              context.read<WatchlistProvider>().updateStatus(
+                                item.seriesId,
+                                status,
+                              );
+                            },
+                          );
+                        },
                       ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                      itemCount: filteredItems.length,
-                      itemBuilder: (context, index) {
-                        final item = filteredItems[index];
-                        return _WatchlistCard(
-                          item: item,
-                          onStatusChanged: (status) {
-                            context
-                                .read<WatchlistProvider>()
-                                .updateStatus(item.seriesId, status);
-                          },
-                        );
-                      },
-                    ),
+              ),
             ),
           ],
         ),
@@ -163,17 +202,25 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
 }
 
 class _WatchlistCard extends StatelessWidget {
-  const _WatchlistCard({
-    required this.item,
-    required this.onStatusChanged,
-  });
+  const _WatchlistCard({required this.item, required this.onStatusChanged});
 
   final WatchlistItem item;
   final ValueChanged<WatchStatus> onStatusChanged;
 
   @override
   Widget build(BuildContext context) {
-    final progress = item.status == WatchStatus.completed ? 1.0 : 0.0;
+    final isCompleted = item.status == WatchStatus.completed;
+    final isCaughtUp = !isCompleted && item.isCaughtUp;
+    final progress = isCompleted ? 1.0 : item.progress;
+    final progressLabel = isCompleted
+        ? 'Series completed'
+        : isCaughtUp
+        ? 'Caught up'
+        : item.totalEpisodes > 0
+        ? '${item.watchedEpisodeCount}/${item.totalEpisodes} episodes watched'
+        : item.watchedEpisodeCount == 0
+        ? 'Episode progress not tracked yet'
+        : '${item.watchedEpisodeCount} episodes watched';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -278,9 +325,9 @@ class _WatchlistCard extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Flexible(
+                    Flexible(
                       child: Text(
-                        'Episode progress not tracked yet',
+                        progressLabel,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.bodyMedium,
                       ),
@@ -294,11 +341,33 @@ class _WatchlistCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 LinearProgressIndicator(
+                  key: ValueKey('progress-indicator-${item.seriesId}'),
                   value: progress,
                   backgroundColor: AppColors.divider,
-                  color: AppColors.primary,
+                  color: isCompleted
+                      ? _statusColor(WatchStatus.completed)
+                      : isCaughtUp
+                      ? _statusColor(WatchStatus.planToWatch)
+                      : AppColors.primary,
                   minHeight: 5,
                   borderRadius: BorderRadius.circular(5),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: ValueKey('track-episodes-${item.seriesId}'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              SeriesDetailsScreen(seriesId: item.seriesId),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.checklist),
+                    label: const Text('Track episodes'),
+                  ),
                 ),
               ],
             ),
@@ -352,7 +421,6 @@ String _statusLabel(WatchStatus status) {
     WatchStatus.completed => 'Completed',
     WatchStatus.planToWatch => 'Plan to Watch',
     WatchStatus.onHold => 'On Hold',
-    WatchStatus.dropped => 'Dropped',
   };
 }
 
@@ -362,6 +430,5 @@ Color _statusColor(WatchStatus status) {
     WatchStatus.completed => const Color(0xFF55C995),
     WatchStatus.planToWatch => const Color(0xFF70A7E8),
     WatchStatus.onHold => AppColors.ratingGold,
-    WatchStatus.dropped => AppColors.secondaryText,
   };
 }

@@ -1,7 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
 
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../../favourites/presentation/screens/favourites_screen.dart';
 import '../../../discover/presentation/screens/discover_screen.dart';
 import '../../../home/presentation/screens/home_screen.dart';
+import 'providers/watchlist_provider.dart';
+import '../../../profile/presentation/screens/profile_screen.dart';
 import '../../../watchlist/presentation/screens/watchlist_screen.dart';
 
 class MainScreen extends StatefulWidget {
@@ -11,16 +17,64 @@ class MainScreen extends StatefulWidget {
   State<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> {
+class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   int _selectedIndex = 0;
 
   final List<Widget> _screens = const [
     HomeScreen(),
     DiscoverScreen(),
     WatchlistScreen(),
-    _PlaceholderScreen(title: 'Favourites', icon: Icons.favorite_outline),
-    _PlaceholderScreen(title: 'Profile', icon: Icons.person_outline),
+    FavouritesScreen(),
+    ProfileScreen(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_syncReleaseInfo()),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_syncReleaseInfo());
+    }
+  }
+
+  Future<void> _syncReleaseInfo() async {
+    if (!mounted) return;
+
+    try {
+      final failedCount = await context
+          .read<WatchlistProvider>()
+          .syncSeriesReleases();
+      if (failedCount > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not check updates for $failedCount series. '
+              'Pull down on your Watchlist to retry.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      debugPrint('Watchlist release sync failed: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not check for series updates.')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +88,9 @@ class _MainScreenState extends State<MainScreen> {
           setState(() {
             _selectedIndex = index;
           });
+          if (index == 2) {
+            unawaited(_syncReleaseInfo());
+          }
         },
 
         destinations: const [
@@ -58,27 +115,6 @@ class _MainScreenState extends State<MainScreen> {
             selectedIcon: Icon(Icons.person),
             label: 'Profile',
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PlaceholderScreen extends StatelessWidget {
-  final String title;
-  final IconData icon;
-
-  const _PlaceholderScreen({required this.title, required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 60, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(height: 16),
-          Text(title, style: Theme.of(context).textTheme.headlineMedium),
         ],
       ),
     );

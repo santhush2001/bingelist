@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/services/series_release_info.dart';
 import '../../../../core/services/tmdb_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -25,14 +26,29 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
   late final TMDBService _tmdbService;
   late final Future<Map<String, dynamic>> _seriesFuture;
 
-  bool isFavourite = false;
   double personalRating = 8.0;
 
   @override
   void initState() {
     super.initState();
     _tmdbService = widget.tmdbServiceFactory?.call() ?? TMDBService();
-    _seriesFuture = _tmdbService.getSeriesDetails(widget.seriesId);
+    _seriesFuture = _tmdbService.getSeriesDetails(widget.seriesId).then((
+      series,
+    ) {
+      if (mounted) {
+        final releaseInfo = SeriesReleaseInfo.fromDetails(series);
+        context.read<WatchlistProvider>().updateSeriesProgress(
+          widget.seriesId,
+          releasedEpisodeCount: releaseInfo.releasedEpisodeCount,
+          isEnded: releaseInfo.isEnded,
+          hasUpcomingEpisodes: releaseInfo.hasUpcomingEpisodes,
+          releasedEpisodesBySeason: releaseInfo.hasReleasedEpisodeData
+              ? releaseInfo.releasedEpisodesBySeason
+              : null,
+        );
+      }
+      return series;
+    });
   }
 
   @override
@@ -89,10 +105,13 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
     final year = firstAirDate.length >= 4 ? firstAirDate.substring(0, 4) : '—';
     final voteAverage = series['vote_average'];
     final rating = voteAverage is num ? voteAverage.toStringAsFixed(1) : 'N/A';
-    final isInWatchlist = context
-        .watch<WatchlistProvider>()
-        .isInWatchlist(widget.seriesId);
+    final watchlistProvider = context.watch<WatchlistProvider>();
+    final isInWatchlist = watchlistProvider.isInWatchlist(widget.seriesId);
+    final isFavourite = watchlistProvider.isFavourite(widget.seriesId);
     final seasons = _readSeasons(series['seasons']);
+    final releaseInfo = SeriesReleaseInfo.fromDetails(series);
+    final releasedEpisodeCount = releaseInfo.releasedEpisodeCount;
+    final isEnded = releaseInfo.isEnded;
     final genres = (series['genres'] as List<dynamic>? ?? [])
         .whereType<Map<String, dynamic>>()
         .map((genre) => genre['name'])
@@ -216,7 +235,18 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                                 rating: voteAverage is num
                                     ? voteAverage.toDouble()
                                     : null,
+                                totalEpisodes: releasedEpisodeCount ?? 0,
+                                isEnded: isEnded,
                               ),
+                            );
+                            watchlist.updateSeriesProgress(
+                              widget.seriesId,
+                              releasedEpisodeCount: releasedEpisodeCount,
+                              isEnded: isEnded,
+                              hasUpcomingEpisodes:
+                                  releaseInfo.hasUpcomingEpisodes,
+                              releasedEpisodesBySeason:
+                                  releaseInfo.releasedEpisodesBySeason,
                             );
                           }
                         },
@@ -233,10 +263,24 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                     ),
                     const SizedBox(width: 12),
                     IconButton(
+                      key: ValueKey('toggle-favourite-${widget.seriesId}'),
+                      tooltip: isFavourite
+                          ? 'Remove $title from favourites'
+                          : 'Add $title to favourites',
                       onPressed: () {
-                        setState(() {
-                          isFavourite = !isFavourite;
-                        });
+                        context.read<WatchlistProvider>().toggleFavourite(
+                          WatchlistItem(
+                            seriesId: widget.seriesId,
+                            title: title,
+                            posterPath: posterPath,
+                            year: year,
+                            rating: voteAverage is num
+                                ? voteAverage.toDouble()
+                                : null,
+                            totalEpisodes: releasedEpisodeCount ?? 0,
+                            isEnded: isEnded,
+                          ),
+                        );
                       },
                       icon: Icon(
                         isFavourite ? Icons.favorite : Icons.favorite_border,
@@ -375,6 +419,11 @@ class _SeasonEpisodeSectionState extends State<_SeasonEpisodeSection> {
 
   @override
   Widget build(BuildContext context) {
+    final watchlistItem = context.watch<WatchlistProvider>().itemForSeries(
+      widget.seriesId,
+    );
+    final canTrackEpisodes = watchlistItem != null;
+
     if (widget.seasons.isEmpty) {
       return const Text(
         'No seasons are available.',
@@ -439,11 +488,45 @@ class _SeasonEpisodeSectionState extends State<_SeasonEpisodeSection> {
               );
             }
 
+            final seasonNumber = _selectedSeasonNumber!;
+            final seasonEpisodes = episodes
+                .whereType<Map<String, dynamic>>()
+                .toList();
+            final episodeNumbers = seasonEpisodes
+                .map((episode) => episode['episode_number'])
+                .whereType<int>()
+                .toList();
+            final isSeasonWatched =
+                watchlistItem != null &&
+                canTrackEpisodes &&
+                episodeNumbers.isNotEmpty &&
+                episodeNumbers.every(
+                  (number) =>
+                      watchlistItem.isEpisodeWatched(seasonNumber, number),
+                );
+
             return Column(
-              children: episodes
-                  .whereType<Map<String, dynamic>>()
-                  .map(_episodeCard)
-                  .toList(),
+              children: [
+                if (canTrackEpisodes)
+                  CheckboxListTile(
+                    key: ValueKey('season-checkbox-$seasonNumber'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Season $seasonNumber watched'),
+                    value: isSeasonWatched,
+                    onChanged: (watched) {
+                      if (watched == null) return;
+                      context.read<WatchlistProvider>().setSeasonWatched(
+                        widget.seriesId,
+                        seasonNumber,
+                        episodeNumbers,
+                        watched,
+                      );
+                    },
+                  ),
+                ...seasonEpisodes.map(
+                  (episode) => _episodeCard(episode, seasonNumber),
+                ),
+              ],
             );
           },
         ),
@@ -451,10 +534,17 @@ class _SeasonEpisodeSectionState extends State<_SeasonEpisodeSection> {
     );
   }
 
-  Widget _episodeCard(Map<String, dynamic> episode) {
+  Widget _episodeCard(Map<String, dynamic> episode, int seasonNumber) {
     final number = episode['episode_number'] ?? '?';
     final title = episode['name'] as String? ?? 'Untitled episode';
     final runtime = episode['runtime'];
+    final episodeNumber = episode['episode_number'];
+    final watchlist = context.watch<WatchlistProvider>();
+    final watchlistItem = watchlist.itemForSeries(widget.seriesId);
+    final isWatched =
+        watchlistItem != null &&
+        episodeNumber is int &&
+        watchlistItem.isEpisodeWatched(seasonNumber, episodeNumber);
     final airDate = episode['air_date'] as String?;
     final detail = runtime is num
         ? '$runtime min'
@@ -500,6 +590,9 @@ class _SeasonEpisodeSectionState extends State<_SeasonEpisodeSection> {
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.bodyLarge.copyWith(
                     fontWeight: FontWeight.w600,
+                    decoration: isWatched
+                        ? TextDecoration.lineThrough
+                        : TextDecoration.none,
                   ),
                 ),
                 const SizedBox(height: 5),
@@ -507,6 +600,18 @@ class _SeasonEpisodeSectionState extends State<_SeasonEpisodeSection> {
               ],
             ),
           ),
+          if (episodeNumber is int && watchlistItem != null)
+            Checkbox(
+              key: ValueKey('episode-checkbox-$seasonNumber-$episodeNumber'),
+              value: isWatched,
+              onChanged: (_) {
+                context.read<WatchlistProvider>().toggleEpisode(
+                  widget.seriesId,
+                  seasonNumber,
+                  episodeNumber,
+                );
+              },
+            ),
         ],
       ),
     );

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
-import '../features/main/presentation/screens/main_screen.dart';
+import '../features/auth/data/services/presentation/screens/auth_gate.dart';
 import '../features/main/presentation/screens/providers/watchlist_provider.dart';
 
 class BingeListApp extends StatelessWidget {
@@ -16,7 +16,7 @@ class BingeListApp extends StatelessWidget {
         title: 'BingeList',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.darkTheme,
-        home: const MainScreen(),
+        home: const AuthGate(),
       ),
     );
   }
