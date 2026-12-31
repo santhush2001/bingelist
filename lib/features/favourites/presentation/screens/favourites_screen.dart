@@ -4,18 +4,31 @@ import 'package:provider/provider.dart';
 import 'package:bingelist/core/theme/app_colors.dart';
 import 'package:bingelist/core/theme/app_text_styles.dart';
 import 'package:bingelist/core/services/tmdb_service.dart';
+import 'package:bingelist/core/utils/series_sort.dart';
+import 'package:bingelist/core/widgets/series_sort_dropdown.dart';
 import 'package:bingelist/features/main/presentation/screens/providers/watchlist_provider.dart';
 import 'package:bingelist/features/series_details/presentation/screens/series_details_screen.dart';
 import 'package:bingelist/features/watchlist/presentation/screens/data/models/watchlist_item.dart';
 
-class FavouritesScreen extends StatelessWidget {
+class FavouritesScreen extends StatefulWidget {
   const FavouritesScreen({this.tmdbServiceFactory, super.key});
 
   final TMDBService Function()? tmdbServiceFactory;
 
   @override
+  State<FavouritesScreen> createState() => _FavouritesScreenState();
+}
+
+class _FavouritesScreenState extends State<FavouritesScreen> {
+  SeriesSortOption _sortOption = SeriesSortOption.recentlyAdded;
+
+  @override
   Widget build(BuildContext context) {
-    final favourites = context.watch<WatchlistProvider>().favouriteItems;
+    final favourites = sortSeriesItems(
+      context.watch<WatchlistProvider>().favouriteItems,
+      option: _sortOption,
+      addedAt: (item) => item.favouriteAddedAt,
+    );
 
     return Scaffold(
       body: SafeArea(
@@ -32,6 +45,23 @@ class FavouritesScreen extends StatelessWidget {
                   Text(
                     '${favourites.length} saved series',
                     style: AppTextStyles.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Row(
+                children: [
+                  Text('Sort by', style: AppTextStyles.bodyMedium),
+                  const Spacer(),
+                  SeriesSortDropdown(
+                    value: _sortOption,
+                    onChanged: (option) {
+                      setState(() {
+                        _sortOption = option;
+                      });
+                    },
                   ),
                 ],
               ),
@@ -66,7 +96,7 @@ class FavouritesScreen extends StatelessWidget {
                         final item = favourites[index];
                         return _FavouriteCard(
                           item: item,
-                          tmdbServiceFactory: tmdbServiceFactory,
+                          tmdbServiceFactory: widget.tmdbServiceFactory,
                         );
                       },
                     ),

@@ -1,35 +1,170 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:bingelist/core/services/series_release_info.dart';
 import 'package:bingelist/core/services/tmdb_service.dart';
+import 'package:bingelist/features/favourites/data/repositories/favourites_repository.dart';
 
 import 'package:bingelist/features/watchlist/presentation/screens/data/models/watchlist_item.dart';
+import 'package:bingelist/features/watchlist/presentation/screens/data/models/repositories/watchlist_repository.dart';
 
 class WatchlistProvider extends ChangeNotifier {
-  WatchlistProvider({TMDBService Function()? tmdbServiceFactory})
-    : _tmdbServiceFactory = tmdbServiceFactory ?? TMDBService.new;
+  WatchlistProvider({
+    TMDBService Function()? tmdbServiceFactory,
+    this.watchlistRepository,
+    this.favouritesRepository,
+  }) : _tmdbServiceFactory = tmdbServiceFactory ?? TMDBService.new;
 
   final TMDBService Function() _tmdbServiceFactory;
+  final WatchlistRepository? watchlistRepository;
+  final FavouritesDataSource? favouritesRepository;
   final List<WatchlistItem> _items = [];
   final Map<int, WatchlistItem> _favourites = {};
   DateTime? _lastReleaseSyncAt;
   Future<int>? _releaseSync;
+  String? _activeUserId;
+  StreamSubscription<List<WatchlistItem>>? _watchlistSubscription;
+  StreamSubscription<List<WatchlistItem>>? _favouritesSubscription;
 
   List<WatchlistItem> get items => List.unmodifiable(_items);
   List<WatchlistItem> get favouriteItems =>
       List.unmodifiable(_favourites.values);
+
+  Future<void> setAuthenticatedUser(String? userId) async {
+    if (userId == _activeUserId) return;
+
+    _activeUserId = userId;
+    final previousSubscription = _watchlistSubscription;
+    final previousFavouritesSubscription = _favouritesSubscription;
+    _watchlistSubscription = null;
+    _favouritesSubscription = null;
+    _items.clear();
+    _favourites.clear();
+    _lastReleaseSyncAt = null;
+    _releaseSync = null;
+
+    await previousSubscription?.cancel();
+    await previousFavouritesSubscription?.cancel();
+    notifyListeners();
+    if (userId == null || userId != _activeUserId) return;
+
+    final watchlistRepository = this.watchlistRepository;
+    if (watchlistRepository != null) {
+      _watchlistSubscription = watchlistRepository.watchWatchlistItems().listen(
+        (items) {
+          if (userId != _activeUserId) return;
+          _items
+            ..clear()
+            ..addAll(items);
+          notifyListeners();
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (userId != _activeUserId) return;
+          debugPrint('Could not load watchlist from Firestore: $error');
+        },
+      );
+    }
+
+    final favouritesRepository = this.favouritesRepository;
+    if (favouritesRepository != null) {
+      _favouritesSubscription = favouritesRepository
+          .watchFavouriteItems()
+          .listen(
+            (items) {
+              if (userId != _activeUserId) return;
+              _favourites
+                ..clear()
+                ..addEntries(
+                  items.map((item) => MapEntry(item.seriesId, item)),
+                );
+              notifyListeners();
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (userId != _activeUserId) return;
+              debugPrint('Could not load favourites from Firestore: $error');
+            },
+          );
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_watchlistSubscription?.cancel());
+    unawaited(_favouritesSubscription?.cancel());
+    super.dispose();
+  }
+
+  void _saveWatchlistItem(WatchlistItem item) {
+    final repository = watchlistRepository;
+    if (repository == null) return;
+
+    unawaited(
+      repository.saveWatchlistItem(item).catchError((
+        Object error,
+        StackTrace stackTrace,
+      ) {
+        debugPrint('Could not save watchlist item to Firestore: $error');
+      }),
+    );
+  }
+
+  void _deleteWatchlistItem(int seriesId) {
+    final repository = watchlistRepository;
+    if (repository == null) return;
+
+    unawaited(
+      repository.deleteWatchlistItem(seriesId).catchError((
+        Object error,
+        StackTrace stackTrace,
+      ) {
+        debugPrint('Could not delete watchlist item from Firestore: $error');
+      }),
+    );
+  }
+
+  void _saveFavouriteItem(WatchlistItem item) {
+    final repository = favouritesRepository;
+    if (repository == null) return;
+
+    unawaited(
+      repository.saveFavouriteItem(item).catchError((
+        Object error,
+        StackTrace stackTrace,
+      ) {
+        debugPrint('Could not save favourite to Firestore: $error');
+      }),
+    );
+  }
+
+  void _deleteFavouriteItem(int seriesId) {
+    final repository = favouritesRepository;
+    if (repository == null) return;
+
+    unawaited(
+      repository.deleteFavouriteItem(seriesId).catchError((
+        Object error,
+        StackTrace stackTrace,
+      ) {
+        debugPrint('Could not delete favourite from Firestore: $error');
+      }),
+    );
+  }
 
   bool isFavourite(int seriesId) => _favourites.containsKey(seriesId);
 
   void addToFavourites(WatchlistItem item) {
     if (_favourites.containsKey(item.seriesId)) return;
 
+    item.favouriteAddedAt ??= DateTime.now();
     _favourites[item.seriesId] = item;
     notifyListeners();
+    _saveFavouriteItem(item);
   }
 
   void removeFromFavourites(int seriesId) {
     if (_favourites.remove(seriesId) != null) {
       notifyListeners();
+      _deleteFavouriteItem(seriesId);
     }
   }
 
@@ -51,8 +186,10 @@ class WatchlistProvider extends ChangeNotifier {
       return;
     }
 
+    item.watchlistAddedAt ??= DateTime.now();
     _items.add(item);
     notifyListeners();
+    _saveWatchlistItem(item);
   }
 
   // Remove a series from the watchlist.
@@ -60,6 +197,7 @@ class WatchlistProvider extends ChangeNotifier {
     _items.removeWhere((item) => item.seriesId == seriesId);
 
     notifyListeners();
+    _deleteWatchlistItem(seriesId);
   }
 
   // Check whether a series is already in the watchlist.
@@ -90,6 +228,7 @@ class WatchlistProvider extends ChangeNotifier {
       previousWatchedEpisodeCount,
     );
     notifyListeners();
+    _saveWatchlistItem(item);
   }
 
   void setSeasonWatched(
@@ -110,6 +249,7 @@ class WatchlistProvider extends ChangeNotifier {
       previousWatchedEpisodeCount,
     );
     notifyListeners();
+    _saveWatchlistItem(item);
   }
 
   void updateSeriesProgress(
@@ -136,6 +276,7 @@ class WatchlistProvider extends ChangeNotifier {
     }
     _syncStatusWithProgress(item);
     notifyListeners();
+    _saveWatchlistItem(item);
   }
 
   Future<int> syncSeriesReleases({bool force = false}) {
@@ -240,5 +381,6 @@ class WatchlistProvider extends ChangeNotifier {
       }
     }
     notifyListeners();
+    _saveWatchlistItem(item);
   }
 }

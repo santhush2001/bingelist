@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 enum WatchStatus { watching, completed, planToWatch, onHold }
 
 class WatchlistItem {
@@ -6,6 +8,8 @@ class WatchlistItem {
   final String? posterPath;
   final String year;
   final double? rating;
+  DateTime? watchlistAddedAt;
+  DateTime? favouriteAddedAt;
 
   WatchStatus status;
 
@@ -29,6 +33,8 @@ class WatchlistItem {
     this.totalEpisodes = 0,
     this.isEnded = false,
     this.hasUpcomingEpisodes = false,
+    this.watchlistAddedAt,
+    this.favouriteAddedAt,
     Map<int, Set<int>>? watchedEpisodes,
   }) : watchedEpisodes = watchedEpisodes ?? {} {
     if (status == WatchStatus.completed) {
@@ -41,14 +47,14 @@ class WatchlistItem {
     if (_allEpisodesWatched) {
       final unwatchedCount = _unwatchedEpisodes.values.fold(
         0,
-        (count, episodes) => count + episodes.length,
+        (total, episodes) => total + episodes.length,
       );
       return (totalEpisodes - unwatchedCount).clamp(0, totalEpisodes).toInt();
     }
 
     return watchedEpisodes.values.fold(
       0,
-      (count, episodes) => count + episodes.length,
+      (total, episodes) => total + episodes.length,
     );
   }
 
@@ -157,5 +163,89 @@ class WatchlistItem {
     } else {
       watchedEpisodes.remove(seasonNumber);
     }
+  }
+
+  // Convert the watchlist item into Firestore-compatible data.
+  Map<String, dynamic> toFirestore() {
+    Map<String, List<int>> encodeEpisodes(Map<int, Set<int>> episodes) {
+      return {
+        for (final entry in episodes.entries)
+          entry.key.toString(): entry.value.toList()..sort(),
+      };
+    }
+
+    return {
+      'seriesId': seriesId,
+      'title': title,
+      'posterPath': posterPath,
+      'year': year,
+      'rating': rating,
+      'addedAt': watchlistAddedAt,
+      'status': status.name,
+      'totalEpisodes': totalEpisodes,
+      'isEnded': isEnded,
+      'hasUpcomingEpisodes': hasUpcomingEpisodes,
+      'watchedEpisodes': encodeEpisodes(watchedEpisodes),
+      'unwatchedEpisodes': encodeEpisodes(_unwatchedEpisodes),
+      'knownEpisodesBySeason': encodeEpisodes(_knownEpisodesBySeason),
+      'allEpisodesWatched': _allEpisodesWatched,
+      'hasEpisodeCatalogSnapshot': _hasEpisodeCatalogSnapshot,
+    };
+  }
+
+  // Restore a watchlist item from Firestore data.
+  factory WatchlistItem.fromFirestore(
+    Map<String, dynamic> data, {
+    bool isFavourite = false,
+  }) {
+    DateTime? decodeAddedAt(Object? value) {
+      if (value is Timestamp) return value.toDate();
+      if (value is DateTime) return value;
+      return null;
+    }
+
+    Map<int, Set<int>> decodeEpisodes(Object? value) {
+      if (value is! Map) return {};
+
+      return {
+        for (final entry in value.entries)
+          int.parse(entry.key.toString()): Set<int>.from(
+            (entry.value as List).map((episode) => (episode as num).toInt()),
+          ),
+      };
+    }
+
+    final savedStatus = WatchStatus.values.firstWhere(
+      (status) => status.name == data['status'],
+      orElse: () => WatchStatus.planToWatch,
+    );
+
+    final item = WatchlistItem(
+      seriesId: (data['seriesId'] as num).toInt(),
+      title: data['title'] as String,
+      posterPath: data['posterPath'] as String?,
+      year: data['year'] as String,
+      rating: (data['rating'] as num?)?.toDouble(),
+      watchlistAddedAt: isFavourite ? null : decodeAddedAt(data['addedAt']),
+      favouriteAddedAt: isFavourite ? decodeAddedAt(data['addedAt']) : null,
+      status: savedStatus,
+      totalEpisodes: (data['totalEpisodes'] as num?)?.toInt() ?? 0,
+      isEnded: data['isEnded'] as bool? ?? false,
+      hasUpcomingEpisodes: data['hasUpcomingEpisodes'] as bool? ?? false,
+      watchedEpisodes: decodeEpisodes(data['watchedEpisodes']),
+    );
+
+    item._unwatchedEpisodes.addAll(decodeEpisodes(data['unwatchedEpisodes']));
+
+    item._knownEpisodesBySeason.addAll(
+      decodeEpisodes(data['knownEpisodesBySeason']),
+    );
+
+    item._allEpisodesWatched = data['allEpisodesWatched'] as bool? ?? false;
+
+    item._hasEpisodeCatalogSnapshot =
+        data['hasEpisodeCatalogSnapshot'] as bool? ?? false;
+
+    return item;
   }
 }

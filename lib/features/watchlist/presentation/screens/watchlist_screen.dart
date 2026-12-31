@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/utils/series_sort.dart';
+import '../../../../core/widgets/series_sort_dropdown.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../main/presentation/screens/providers/watchlist_provider.dart';
@@ -18,6 +20,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
   static const List<WatchStatus> _statuses = WatchStatus.values;
 
   WatchStatus? _selectedStatus;
+  SeriesSortOption _sortOption = SeriesSortOption.recentlyAdded;
 
   Future<void> _refreshWatchlist() async {
     try {
@@ -46,9 +49,13 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
   Widget build(BuildContext context) {
     final watchlist = context.watch<WatchlistProvider>();
     final items = watchlist.items;
-    final filteredItems = _selectedStatus == null
-        ? items
-        : items.where((item) => item.status == _selectedStatus).toList();
+    final filteredItems = sortSeriesItems(
+      _selectedStatus == null
+          ? items
+          : items.where((item) => item.status == _selectedStatus),
+      option: _sortOption,
+      addedAt: (item) => item.watchlistAddedAt,
+    );
 
     return Scaffold(
       body: SafeArea(
@@ -139,6 +146,23 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                         showCheckmark: false,
                       ),
                     ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Row(
+                children: [
+                  Text('Sort by', style: AppTextStyles.bodyMedium),
+                  const Spacer(),
+                  SeriesSortDropdown(
+                    value: _sortOption,
+                    onChanged: (option) {
+                      setState(() {
+                        _sortOption = option;
+                      });
+                    },
+                  ),
                 ],
               ),
             ),

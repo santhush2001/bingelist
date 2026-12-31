@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import 'package:bingelist/features/auth/data/services/auth_service.dart';
 import 'package:bingelist/features/main/presentation/screens/main_screen.dart';
+import 'package:bingelist/features/main/presentation/screens/providers/watchlist_provider.dart';
 
 import 'login_screen.dart';
 
@@ -22,11 +26,12 @@ class AuthGate extends StatelessWidget {
           );
         }
 
-        if (snapshot.hasData) {
-          return const MainScreen();
-        }
+        final user = snapshot.data;
+        unawaited(
+          context.read<WatchlistProvider>().setAuthenticatedUser(user?.uid),
+        );
 
-        return const LoginScreen();
+        return user == null ? const LoginScreen() : const MainScreen();
       },
     );
   }
