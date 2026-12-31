@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -5,18 +7,24 @@ import '../../../../core/services/series_release_info.dart';
 import '../../../../core/services/tmdb_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/series_genres.dart';
+import '../../../../core/utils/series_runtime.dart';
 import '../../../main/presentation/screens/providers/watchlist_provider.dart';
+import '../../../reviews/data/models/series_review.dart';
+import '../../../reviews/data/repositories/series_reviews_repository.dart';
 import '../../../watchlist/presentation/screens/data/models/watchlist_item.dart';
 
 class SeriesDetailsScreen extends StatefulWidget {
   const SeriesDetailsScreen({
     required this.seriesId,
     this.tmdbServiceFactory,
+    this.reviewsRepository,
     super.key,
   });
 
   final int seriesId;
   final TMDBService Function()? tmdbServiceFactory;
+  final SeriesReviewsDataSource? reviewsRepository;
 
   @override
   State<SeriesDetailsScreen> createState() => _SeriesDetailsScreenState();
@@ -24,14 +32,24 @@ class SeriesDetailsScreen extends StatefulWidget {
 
 class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
   late final TMDBService _tmdbService;
+  late final SeriesReviewsDataSource _reviewsRepository;
   late final Future<Map<String, dynamic>> _seriesFuture;
+  StreamSubscription<SeriesReview?>? _reviewSubscription;
+  final TextEditingController _reviewController = TextEditingController();
 
-  double personalRating = 8.0;
+  double _personalRating = 8.0;
+  SeriesReview? _savedReview;
+  Object? _reviewLoadError;
+  bool _reviewLoaded = false;
+  bool _isSavingReview = false;
+  bool _isDeletingReview = false;
 
   @override
   void initState() {
     super.initState();
     _tmdbService = widget.tmdbServiceFactory?.call() ?? TMDBService();
+    _reviewsRepository = widget.reviewsRepository ?? SeriesReviewsRepository();
+    _listenForReview();
     _seriesFuture = _tmdbService.getSeriesDetails(widget.seriesId).then((
       series,
     ) {
@@ -45,6 +63,10 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
           releasedEpisodesBySeason: releaseInfo.hasReleasedEpisodeData
               ? releaseInfo.releasedEpisodesBySeason
               : null,
+          genres: readSeriesGenres(series['genres']),
+          episodeRuntimeMinutes: readAverageEpisodeRuntimeMinutes(
+            series['episode_run_time'],
+          ),
         );
       }
       return series;
@@ -53,8 +75,115 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
 
   @override
   void dispose() {
+    unawaited(_reviewSubscription?.cancel());
+    _reviewController.dispose();
     _tmdbService.dispose();
     super.dispose();
+  }
+
+  void _listenForReview() {
+    try {
+      _reviewSubscription = _reviewsRepository
+          .watchReview(widget.seriesId)
+          .listen(
+            (review) {
+              if (!mounted) return;
+              setState(() {
+                _savedReview = review;
+                _personalRating = review?.personalRating ?? 8.0;
+                _reviewController.text = review?.review ?? '';
+                _reviewLoaded = true;
+                _reviewLoadError = null;
+              });
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              debugPrint('Could not load series review: $error');
+              if (!mounted) return;
+              setState(() {
+                _reviewLoadError = error;
+                _reviewLoaded = true;
+              });
+            },
+          );
+    } catch (error) {
+      debugPrint('Could not load series review: $error');
+      _reviewLoadError = error;
+      _reviewLoaded = true;
+    }
+  }
+
+  Future<void> _saveReview({
+    required String title,
+    required String? posterPath,
+    required String year,
+  }) async {
+    setState(() => _isSavingReview = true);
+    try {
+      await _reviewsRepository.saveReview(
+        SeriesReview(
+          seriesId: widget.seriesId,
+          title: title,
+          posterPath: posterPath,
+          year: year,
+          personalRating: _personalRating,
+          review: _reviewController.text.trim(),
+          createdAt: _savedReview?.createdAt,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your rating and review were saved.')),
+      );
+    } catch (error) {
+      debugPrint('Could not save series review: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save your rating. Try again.')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSavingReview = false);
+    }
+  }
+
+  Future<void> _deleteReview() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete rating?'),
+        content: const Text('This will delete your rating and review.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isDeletingReview = true);
+    try {
+      await _reviewsRepository.deleteReview(widget.seriesId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your rating and review were deleted.')),
+      );
+    } catch (error) {
+      debugPrint('Could not delete series review: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not delete your rating. Try again.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isDeletingReview = false);
+    }
   }
 
   @override
@@ -78,6 +207,7 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                     builder: (_) => SeriesDetailsScreen(
                       seriesId: widget.seriesId,
                       tmdbServiceFactory: widget.tmdbServiceFactory,
+                      reviewsRepository: widget.reviewsRepository,
                     ),
                   ),
                 );
@@ -112,11 +242,8 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
     final releaseInfo = SeriesReleaseInfo.fromDetails(series);
     final releasedEpisodeCount = releaseInfo.releasedEpisodeCount;
     final isEnded = releaseInfo.isEnded;
-    final genres = (series['genres'] as List<dynamic>? ?? [])
-        .whereType<Map<String, dynamic>>()
-        .map((genre) => genre['name'])
-        .whereType<String>()
-        .join(', ');
+    final seriesGenres = readSeriesGenres(series['genres']);
+    final genres = seriesGenres.join(', ');
 
     return CustomScrollView(
       slivers: [
@@ -235,6 +362,11 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                                 rating: voteAverage is num
                                     ? voteAverage.toDouble()
                                     : null,
+                                genres: seriesGenres,
+                                episodeRuntimeMinutes:
+                                    readAverageEpisodeRuntimeMinutes(
+                                      series['episode_run_time'],
+                                    ),
                                 totalEpisodes: releasedEpisodeCount ?? 0,
                                 isEnded: isEnded,
                               ),
@@ -277,6 +409,11 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                             rating: voteAverage is num
                                 ? voteAverage.toDouble()
                                 : null,
+                            genres: seriesGenres,
+                            episodeRuntimeMinutes:
+                                readAverageEpisodeRuntimeMinutes(
+                                  series['episode_run_time'],
+                                ),
                             totalEpisodes: releasedEpisodeCount ?? 0,
                             isEnded: isEnded,
                           ),
@@ -308,47 +445,10 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                   ),
                 ),
                 const SizedBox(height: 30),
-                const Text('Your Rating', style: AppTextStyles.titleLarge),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Rate this series',
-                            style: AppTextStyles.bodyLarge,
-                          ),
-                          Text(
-                            '${personalRating.toStringAsFixed(1)}/10',
-                            style: const TextStyle(
-                              color: AppColors.ratingGold,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Slider(
-                        value: personalRating,
-                        min: 0,
-                        max: 10,
-                        divisions: 100,
-                        activeColor: AppColors.primary,
-                        onChanged: (value) {
-                          setState(() {
-                            personalRating = value;
-                          });
-                        },
-                      ),
-                    ],
-                  ),
+                _buildReviewEditor(
+                  title: title,
+                  posterPath: posterPath,
+                  year: year,
                 ),
                 const SizedBox(height: 30),
                 _SeasonEpisodeSection(
@@ -358,6 +458,133 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReviewEditor({
+    required String title,
+    required String? posterPath,
+    required String year,
+  }) {
+    if (!_reviewLoaded) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      );
+    }
+
+    if (_reviewLoadError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Could not load your rating and review.'),
+          TextButton(
+            onPressed: () {
+              setState(() {
+                _reviewLoaded = false;
+                _reviewLoadError = null;
+              });
+              unawaited(_reviewSubscription?.cancel());
+              _listenForReview();
+            },
+            child: const Text('Try again'),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Your Rating', style: AppTextStyles.titleLarge),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Rate this series',
+                    style: AppTextStyles.bodyLarge,
+                  ),
+                  Text(
+                    '${_personalRating.toStringAsFixed(1)}/10',
+                    style: const TextStyle(
+                      color: AppColors.ratingGold,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                    ),
+                  ),
+                ],
+              ),
+              Slider(
+                key: const ValueKey('personal-rating-slider'),
+                value: _personalRating,
+                min: 0,
+                max: 10,
+                divisions: 100,
+                activeColor: AppColors.primary,
+                onChanged: _isSavingReview
+                    ? null
+                    : (value) => setState(() => _personalRating = value),
+              ),
+              const SizedBox(height: 12),
+              const Text('Your Review', style: AppTextStyles.titleLarge),
+              const SizedBox(height: 8),
+              TextField(
+                key: const ValueKey('series-review-input'),
+                controller: _reviewController,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  hintText: 'Write an optional review...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                key: const ValueKey('save-series-review'),
+                onPressed: _isSavingReview || _isDeletingReview
+                    ? null
+                    : () => _saveReview(
+                        title: title,
+                        posterPath: posterPath,
+                        year: year,
+                      ),
+                icon: _isSavingReview
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_outlined),
+                label: Text(
+                  _savedReview == null ? 'Save Rating' : 'Update Rating',
+                ),
+              ),
+              if (_savedReview != null) ...[
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  key: const ValueKey('delete-series-review'),
+                  onPressed: _isSavingReview || _isDeletingReview
+                      ? null
+                      : _deleteReview,
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text(
+                    _isDeletingReview ? 'Deleting...' : 'Delete Rating',
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ],

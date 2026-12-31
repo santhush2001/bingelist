@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:bingelist/core/theme/app_colors.dart';
 import 'package:bingelist/core/theme/app_text_styles.dart';
 import 'package:bingelist/features/auth/data/services/auth_service.dart';
+import 'package:bingelist/features/profile/presentation/screens/my_categories_screen.dart';
+import 'package:bingelist/features/reviews/presentation/screens/my_ratings_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -68,12 +70,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final name = user?.displayName?.trim();
     final displayName = name == null || name.isEmpty ? 'BingeList User' : name;
     final email = user?.email ?? 'No email available';
-    final creationTime = user?.metadata.creationTime;
-    final memberSince = creationTime == null
-        ? 'Unavailable'
-        : '${creationTime.toLocal().year}-'
-              '${creationTime.toLocal().month.toString().padLeft(2, '0')}-'
-              '${creationTime.toLocal().day.toString().padLeft(2, '0')}';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
@@ -107,38 +103,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: AppTextStyles.bodyMedium,
             ),
             const SizedBox(height: 35),
-            Text('Account', style: AppTextStyles.titleLarge),
-            const SizedBox(height: 14),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                children: [
-                  _AccountDetailRow(
-                    icon: Icons.email_outlined,
-                    label: 'Email address',
-                    value: email,
+            OutlinedButton.icon(
+              key: const ValueKey('open-my-categories'),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const MyCategoriesScreen(),
                   ),
-                  const Divider(height: 1),
-                  _AccountDetailRow(
-                    icon: Icons.verified_user_outlined,
-                    label: 'Email verification',
-                    value: user?.emailVerified == true
-                        ? 'Verified'
-                        : 'Not verified',
-                  ),
-                  const Divider(height: 1),
-                  _AccountDetailRow(
-                    icon: Icons.calendar_today_outlined,
-                    label: 'Member since',
-                    value: memberSince,
-                  ),
-                ],
+                );
+              },
+              icon: const Icon(Icons.category_outlined),
+              label: const Text('My Categories'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
               ),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const ValueKey('open-my-ratings'),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const MyRatingsScreen(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.star_outline),
+              label: const Text('My Ratings'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+            ),
+            const SizedBox(height: 12),
             SizedBox(
               height: 52,
               child: FilledButton.icon(
@@ -158,41 +154,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _AccountDetailRow extends StatelessWidget {
-  const _AccountDetailRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          Icon(icon, color: AppColors.primary),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: AppTextStyles.labelLarge),
-                const SizedBox(height: 5),
-                Text(value, style: AppTextStyles.bodyMedium),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

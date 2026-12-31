@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/utils/series_sort.dart';
 import '../../../../core/widgets/series_sort_dropdown.dart';
+import '../../../../core/services/tmdb_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../main/presentation/screens/providers/watchlist_provider.dart';
@@ -10,7 +11,9 @@ import '../../../series_details/presentation/screens/series_details_screen.dart'
 import 'data/models/watchlist_item.dart';
 
 class WatchlistScreen extends StatefulWidget {
-  const WatchlistScreen({super.key});
+  const WatchlistScreen({this.tmdbServiceFactory, super.key});
+
+  final TMDBService Function()? tmdbServiceFactory;
 
   @override
   State<WatchlistScreen> createState() => _WatchlistScreenState();
@@ -207,6 +210,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                           final item = filteredItems[index];
                           return _WatchlistCard(
                             item: item,
+                            tmdbServiceFactory: widget.tmdbServiceFactory,
                             onStatusChanged: (status) {
                               context.read<WatchlistProvider>().updateStatus(
                                 item.seriesId,
@@ -226,10 +230,15 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
 }
 
 class _WatchlistCard extends StatelessWidget {
-  const _WatchlistCard({required this.item, required this.onStatusChanged});
+  const _WatchlistCard({
+    required this.item,
+    required this.onStatusChanged,
+    required this.tmdbServiceFactory,
+  });
 
   final WatchlistItem item;
   final ValueChanged<WatchStatus> onStatusChanged;
+  final TMDBService Function()? tmdbServiceFactory;
 
   @override
   Widget build(BuildContext context) {
@@ -256,7 +265,12 @@ class _WatchlistCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _SeriesPoster(path: item.posterPath),
+          InkWell(
+            key: ValueKey('open-watchlist-poster-${item.seriesId}'),
+            borderRadius: BorderRadius.circular(9),
+            onTap: () => _openDetails(context),
+            child: _SeriesPoster(path: item.posterPath),
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -266,11 +280,17 @@ class _WatchlistCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Text(
-                        item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.titleLarge.copyWith(fontSize: 17),
+                      child: InkWell(
+                        key: ValueKey('open-watchlist-title-${item.seriesId}'),
+                        onTap: () => _openDetails(context),
+                        child: Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.titleLarge.copyWith(
+                            fontSize: 17,
+                          ),
+                        ),
                       ),
                     ),
                     PopupMenuButton<WatchStatus>(
@@ -326,6 +346,33 @@ class _WatchlistCard extends StatelessWidget {
                     Text(item.year, style: AppTextStyles.bodyMedium),
                   ],
                 ),
+                if (item.genres.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final genre in item.genres)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            genre,
+                            style: const TextStyle(
+                              color: AppColors.primaryText,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 9),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -382,12 +429,7 @@ class _WatchlistCard extends StatelessWidget {
                   child: TextButton.icon(
                     key: ValueKey('track-episodes-${item.seriesId}'),
                     onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              SeriesDetailsScreen(seriesId: item.seriesId),
-                        ),
-                      );
+                      _openDetails(context);
                     },
                     icon: const Icon(Icons.checklist),
                     label: const Text('Track episodes'),
@@ -397,6 +439,17 @@ class _WatchlistCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _openDetails(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SeriesDetailsScreen(
+          seriesId: item.seriesId,
+          tmdbServiceFactory: tmdbServiceFactory,
+        ),
       ),
     );
   }

@@ -1,12 +1,75 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 
+import 'package:bingelist/core/services/tmdb_service.dart';
 import 'package:bingelist/features/main/presentation/screens/providers/watchlist_provider.dart';
+import 'package:bingelist/features/series_details/presentation/screens/series_details_screen.dart';
 import 'package:bingelist/features/watchlist/presentation/screens/data/models/watchlist_item.dart';
 import 'package:bingelist/features/watchlist/presentation/screens/watchlist_screen.dart';
 
 void main() {
+  testWidgets('shows each saved genre on the watchlist card', (tester) async {
+    final provider = WatchlistProvider()
+      ..addToWatchlist(
+        WatchlistItem(
+          seriesId: 4242,
+          title: 'Example Series',
+          posterPath: null,
+          year: '2024',
+          rating: 8.7,
+          genres: ['Drama', 'Crime'],
+        ),
+      );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const MaterialApp(home: WatchlistScreen()),
+      ),
+    );
+
+    expect(find.text('Drama'), findsOneWidget);
+    expect(find.text('Crime'), findsOneWidget);
+  });
+
+  testWidgets('watchlist title and poster open series details', (tester) async {
+    final provider = WatchlistProvider()
+      ..addToWatchlist(
+        WatchlistItem(
+          seriesId: 4242,
+          title: 'Example Series',
+          posterPath: null,
+          year: '2024',
+          rating: 8.7,
+        ),
+      );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: MaterialApp(
+          home: WatchlistScreen(tmdbServiceFactory: _detailsService),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('open-watchlist-title-4242')));
+    await tester.pumpAndSettle();
+    expect(find.text('Series overview.'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('open-watchlist-poster-4242')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SeriesDetailsScreen), findsOneWidget);
+    expect(find.text('Series overview.'), findsOneWidget);
+  });
+
   test('completed status tracks all episodes across metadata refreshes', () {
     final watchlist = WatchlistProvider();
     final item = WatchlistItem(
@@ -201,6 +264,27 @@ void main() {
     );
     expect(find.byKey(const ValueKey('track-episodes-2')), findsOneWidget);
   });
+}
+
+TMDBService _detailsService() {
+  return TMDBService(
+    client: MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'name': 'Example Series',
+          'overview': 'Series overview.',
+          'poster_path': null,
+          'backdrop_path': null,
+          'first_air_date': '2024-01-01',
+          'vote_average': 8.7,
+          'status': 'Ended',
+          'genres': [],
+          'seasons': [],
+        }),
+        200,
+      ),
+    ),
+  );
 }
 
 WatchlistProvider _createWatchlist() {

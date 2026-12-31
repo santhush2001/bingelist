@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:bingelist/core/services/series_release_info.dart';
 import 'package:bingelist/core/services/tmdb_service.dart';
+import 'package:bingelist/core/utils/series_genres.dart';
+import 'package:bingelist/core/utils/series_runtime.dart';
 import 'package:bingelist/features/favourites/data/repositories/favourites_repository.dart';
 
 import 'package:bingelist/features/watchlist/presentation/screens/data/models/watchlist_item.dart';
@@ -258,6 +260,8 @@ class WatchlistProvider extends ChangeNotifier {
     required bool isEnded,
     bool hasUpcomingEpisodes = false,
     Map<int, Set<int>>? releasedEpisodesBySeason,
+    List<String>? genres,
+    int? episodeRuntimeMinutes,
   }) {
     final item = itemForSeries(seriesId);
     if (item == null) return;
@@ -270,6 +274,12 @@ class WatchlistProvider extends ChangeNotifier {
     }
     item.isEnded = isEnded;
     item.hasUpcomingEpisodes = hasUpcomingEpisodes;
+    if (genres != null) {
+      item.genres = List.of(genres);
+    }
+    if (episodeRuntimeMinutes != null && episodeRuntimeMinutes > 0) {
+      item.episodeRuntimeMinutes = episodeRuntimeMinutes;
+    }
     if ((hasNewEpisodes || hasUpcomingEpisodes) &&
         item.status == WatchStatus.completed) {
       item.status = WatchStatus.watching;
@@ -314,6 +324,10 @@ class WatchlistProvider extends ChangeNotifier {
             releasedEpisodesBySeason: releaseInfo.hasReleasedEpisodeData
                 ? releaseInfo.releasedEpisodesBySeason
                 : null,
+            genres: readSeriesGenres(details['genres']),
+            episodeRuntimeMinutes: readAverageEpisodeRuntimeMinutes(
+              details['episode_run_time'],
+            ),
           );
         } catch (error) {
           failedCount++;

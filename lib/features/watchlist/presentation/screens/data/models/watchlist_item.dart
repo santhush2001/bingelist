@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:bingelist/core/utils/series_runtime.dart';
 
 enum WatchStatus { watching, completed, planToWatch, onHold }
 
@@ -8,6 +9,7 @@ class WatchlistItem {
   final String? posterPath;
   final String year;
   final double? rating;
+  List<String>? _genres;
   DateTime? watchlistAddedAt;
   DateTime? favouriteAddedAt;
 
@@ -15,6 +17,7 @@ class WatchlistItem {
 
   // Episode tracking information
   int totalEpisodes;
+  int? _episodeRuntimeMinutes;
   bool isEnded;
   bool hasUpcomingEpisodes;
   final Map<int, Set<int>> watchedEpisodes;
@@ -29,18 +32,31 @@ class WatchlistItem {
     required this.posterPath,
     required this.year,
     required this.rating,
+    List<String> genres = const [],
     this.status = WatchStatus.planToWatch,
     this.totalEpisodes = 0,
+    int episodeRuntimeMinutes = defaultEpisodeRuntimeMinutes,
     this.isEnded = false,
     this.hasUpcomingEpisodes = false,
     this.watchlistAddedAt,
     this.favouriteAddedAt,
     Map<int, Set<int>>? watchedEpisodes,
-  }) : watchedEpisodes = watchedEpisodes ?? {} {
+  }) : _genres = List.of(genres),
+       watchedEpisodes = watchedEpisodes ?? {} {
+    _episodeRuntimeMinutes = episodeRuntimeMinutes;
     if (status == WatchStatus.completed) {
       _allEpisodesWatched = true;
     }
   }
+
+  List<String> get genres => _genres ??= <String>[];
+
+  set genres(List<String> value) => _genres = value;
+
+  int get episodeRuntimeMinutes =>
+      _episodeRuntimeMinutes ??= defaultEpisodeRuntimeMinutes;
+
+  set episodeRuntimeMinutes(int value) => _episodeRuntimeMinutes = value;
 
   // Number of watched episodes
   int get watchedEpisodeCount {
@@ -180,9 +196,11 @@ class WatchlistItem {
       'posterPath': posterPath,
       'year': year,
       'rating': rating,
+      'genres': genres,
       'addedAt': watchlistAddedAt,
       'status': status.name,
       'totalEpisodes': totalEpisodes,
+      'episodeRuntimeMinutes': episodeRuntimeMinutes,
       'isEnded': isEnded,
       'hasUpcomingEpisodes': hasUpcomingEpisodes,
       'watchedEpisodes': encodeEpisodes(watchedEpisodes),
@@ -226,10 +244,16 @@ class WatchlistItem {
       posterPath: data['posterPath'] as String?,
       year: data['year'] as String,
       rating: (data['rating'] as num?)?.toDouble(),
+      genres:
+          (data['genres'] as List<dynamic>?)?.whereType<String>().toList() ??
+          const [],
       watchlistAddedAt: isFavourite ? null : decodeAddedAt(data['addedAt']),
       favouriteAddedAt: isFavourite ? decodeAddedAt(data['addedAt']) : null,
       status: savedStatus,
       totalEpisodes: (data['totalEpisodes'] as num?)?.toInt() ?? 0,
+      episodeRuntimeMinutes:
+          (data['episodeRuntimeMinutes'] as num?)?.toInt() ??
+          defaultEpisodeRuntimeMinutes,
       isEnded: data['isEnded'] as bool? ?? false,
       hasUpcomingEpisodes: data['hasUpcomingEpisodes'] as bool? ?? false,
       watchedEpisodes: decodeEpisodes(data['watchedEpisodes']),

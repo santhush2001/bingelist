@@ -12,6 +12,8 @@ void main() {
       'posterPath': null,
       'year': '2024',
       'rating': 8.5,
+      'genres': ['Drama', 'Crime'],
+      'episodeRuntimeMinutes': 52,
       'addedAt': Timestamp.fromDate(addedAt),
     };
 
@@ -22,6 +24,8 @@ void main() {
     expect(watchlistItem.favouriteAddedAt, isNull);
     expect(favouriteItem.watchlistAddedAt, isNull);
     expect(favouriteItem.favouriteAddedAt?.isAtSameMomentAs(addedAt), isTrue);
+    expect(watchlistItem.genres, ['Drama', 'Crime']);
+    expect(watchlistItem.episodeRuntimeMinutes, 52);
   });
 
   test('Firestore serialization preserves completed episode progress', () {
@@ -32,6 +36,8 @@ void main() {
       posterPath: null,
       year: '2024',
       rating: 8.5,
+      genres: ['Drama', 'Crime'],
+      episodeRuntimeMinutes: 52,
       status: WatchStatus.completed,
       totalEpisodes: 3,
       isEnded: true,
@@ -48,6 +54,8 @@ void main() {
 
     expect(restored.seriesId, 42);
     expect(restored.watchlistAddedAt, addedAt);
+    expect(restored.genres, ['Drama', 'Crime']);
+    expect(restored.episodeRuntimeMinutes, 52);
     expect(restored.status, WatchStatus.completed);
     expect(restored.isEpisodeWatched(1, 1), isTrue);
     expect(restored.isEpisodeWatched(1, 3), isFalse);
