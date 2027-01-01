@@ -6,7 +6,7 @@ class TMDBService {
   static const String _baseUrl = 'https://api.themoviedb.org/3';
 
   // Replace this with your TMDB API Read Access Token.
-  static const String _apiKey = 'put your TMDB API Read Access Token here';
+  static const String _apiKey = 'YOUR_TMDB_API_KEY';
 
   TMDBService({http.Client? client}) : _client = client ?? http.Client();
 
